@@ -588,7 +588,13 @@ const CORRUPT = Symbol("corrupt");
  * claim (process killed mid-review) and may be reclaimed. Model reviews are
  * capped at 300s, so 15 minutes leaves ample margin.
  */
-const STALE_CLAIM_MS = 15 * 60 * 1000;
+export const STALE_CLAIM_MS = 15 * 60 * 1000;
+
+/** True when a "reviewing" run has been abandoned long enough to reclaim. */
+export function isStaleClaim(run: ReviewRun, now = Date.now(), staleAfterMs = STALE_CLAIM_MS): boolean {
+  return run.status === "reviewing" &&
+    (run.claimedAt == null || Date.parse(run.claimedAt) < now - staleAfterMs);
+}
 
 export async function claimRunForReview(
   runId: string,
@@ -630,11 +636,33 @@ export async function claimRunForReview(
   }
 }
 
+/**
+ * Write a review's outcome, but only for the claim that produced it. After a
+ * stale claim is reclaimed, the first worker may still finish; its late
+ * success or failure must not overwrite the run the second worker now owns.
+ * Returns null when the claim no longer holds.
+ */
+async function settleClaimedRun(
+  runId: string,
+  claimedAt: string | null | undefined,
+  patch: Partial<Pick<ReviewRun, "status" | "result" | "error" | "finishedAt">>,
+): Promise<ReviewRun | null> {
+  return transact(async (tx) => {
+    await tx.lockRun(runId);
+    const run = await tx.getRun(runId);
+    if (!run || run.status !== "reviewing" || (run.claimedAt ?? null) !== (claimedAt ?? null)) {
+      return null;
+    }
+    return tx.updateRun(runId, patch);
+  });
+}
+
 export async function completeRun(
   runId: string,
   result: ReviewResult,
+  claimedAt: string | null | undefined,
 ): Promise<ReviewRun | null> {
-  return updateRun(runId, {
+  return settleClaimedRun(runId, claimedAt, {
     status: "done",
     result,
     error: null,
@@ -645,8 +673,9 @@ export async function completeRun(
 export async function failRun(
   runId: string,
   message: string,
+  claimedAt: string | null | undefined,
 ): Promise<ReviewRun | null> {
-  return updateRun(runId, {
+  return settleClaimedRun(runId, claimedAt, {
     status: "error",
     error: message,
     finishedAt: new Date().toISOString(),
@@ -658,6 +687,10 @@ export async function updateRun(
   patch: Partial<Pick<ReviewRun, "status" | "result" | "error" | "finishedAt">>,
 ): Promise<ReviewRun | null> {
   return transact((tx) => tx.updateRun(runId, patch));
+}
+
+export function getRun(id: string): Promise<ReviewRun | null> {
+  return transact((tx) => tx.getRun(id));
 }
 
 export interface DecisionInput {

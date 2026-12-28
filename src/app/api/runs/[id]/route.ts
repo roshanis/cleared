@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { canAccessRun } from "@/lib/access";
 import { getSession } from "@/lib/session";
-import { getDb } from "@/lib/store";
+import { canSubmit } from "@/lib/roles";
+import { getDb, isStaleClaim } from "@/lib/store";
 
 export async function GET(
   _req: Request,
@@ -27,5 +28,9 @@ export async function GET(
     result: run.result,
     error: run.error,
     documentId: run.documentId,
+    // A review whose worker died stays "reviewing" until its claim goes
+    // stale. Tell the client when it can be resumed, since polling alone
+    // never reclaims it.
+    resumable: canSubmit(session.role) && isStaleClaim(run),
   });
 }

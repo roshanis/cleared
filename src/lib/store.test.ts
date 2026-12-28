@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   addDecision,
+  claimRunForReview,
+  completeRun,
+  failRun,
+  isStaleClaim,
   createSubmission,
   emptyDb,
   getDb,
@@ -288,5 +292,27 @@ describe("store", () => {
     const input = { runId: run.id, officer: "Priya Nair", action: "approve" as const, note: "fine", overrides: [{ findingIndex: 0, action: "dismiss" as const }] };
     expect((await addDecision({ ...input, actorId: "usr_admin" })).status).toBe("own_document");
     expect((await addDecision({ ...input, officer: "Devon Park", actorId: "usr_officer" })).status).toBe("created");
+  });
+
+  it("discards a late result from a claim that was reclaimed", async () => {
+    const { run } = await createSubmission({ title: "Slow", content: "x", author: "Maya", actorId: "usr_author", reviewer: "heuristic" });
+    const first = await claimRunForReview(run.id);
+    if (first.status !== "claimed") throw new Error("unreachable");
+    expect(isStaleClaim(first.run, Date.now() + 16 * 60 * 1000)).toBe(true);
+
+    await new Promise((r) => setTimeout(r, 5));
+    const second = await claimRunForReview(run.id, { staleAfterMs: 0 });
+    if (second.status !== "claimed") throw new Error("unreachable");
+    expect(second.run.claimedAt).not.toBe(first.run.claimedAt);
+
+    // The first worker wakes up late, with either outcome: both are refused.
+    expect(await completeRun(run.id, failResult, first.run.claimedAt)).toBeNull();
+    expect(await failRun(run.id, "timeout", first.run.claimedAt)).toBeNull();
+    expect((await getDb()).runs.find((r) => r.id === run.id)?.status).toBe("reviewing");
+
+    const passResult: ReviewResult = { verdict: "pass", findings: [], summary: "ok" };
+    expect((await completeRun(run.id, passResult, second.run.claimedAt))?.status).toBe("done");
+    expect(await completeRun(run.id, failResult, second.run.claimedAt)).toBeNull();
+    expect((await getDb()).runs.find((r) => r.id === run.id)?.result?.verdict).toBe("pass");
   });
 });
