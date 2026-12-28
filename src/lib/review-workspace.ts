@@ -3,8 +3,10 @@ import { decisionForRun, latestRunForVersion, reviewQueue, type Db, type ReviewR
 export function documentHistory(db: Db, documentId: string) {
   return db.versions.filter(v => v.documentId === documentId)
     .sort((a, b) => b.number - a.number)
-    .map(version => ({ version, runs: db.runs.filter(r => r.versionId === version.id)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)) }));
+    // Newest first; on equal timestamps the later insert is newer, matching
+    // latestRunForVersion.
+    .map(version => ({ version, runs: db.runs.filter(r => r.versionId === version.id).reverse()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }));
 }
 
 export function currentRun(db: Db, documentId: string): ReviewRun | null {

@@ -45,6 +45,7 @@ export default async function DocumentPage({ params, searchParams }: {
   const latestRun = currentRun(db, id);
   const historical = !!run && run.id !== latestRun?.id;
   const decision = run ? decisionForRun(db, run.id) : null;
+  const ownDocument = document.authorId != null && document.authorId === session.userId;
   const totalRuns = history.reduce((sum, entry) => sum + entry.runs.length, 0);
   const rubric = db.rubrics.find(r => r.version === run?.rubricVersion);
   const prev = history.find(entry => entry.version.number < (version?.number ?? 0))?.runs.find(r => r.result);
@@ -95,7 +96,9 @@ export default async function DocumentPage({ params, searchParams }: {
       <Card className="p-6"><h2 className="font-semibold">{run?.status === "error" ? "Review interrupted" : "No completed review yet"}</h2><p className="mt-2 text-sm text-muted">{run?.error ?? "The document is saved. Review its status below."}</p></Card>}
 
     {run && (canRerun(session.role) || run.status !== "done") && <RerunPanel key={`rerun-${run.id}`} runId={run.id} documentId={id} userId={session.userId} status={run.status} canRerun={run.status === "done" ? canRerun(session.role) : canSubmit(session.role)} />}
-    {!historical && run?.status === "done" && run.result?.verdict !== "pass" && canDecide(session.role) && !decision &&
+    {!historical && run?.status === "done" && run.result?.verdict !== "pass" && canDecide(session.role) && !decision && ownDocument &&
+      <Card className="p-5 text-sm leading-6"><h2 className="font-semibold">Decision</h2><p className="mt-1 text-muted">You submitted this document, so another officer has to approve it or request changes.</p></Card>}
+    {!historical && run?.status === "done" && run.result?.verdict !== "pass" && canDecide(session.role) && !decision && !ownDocument &&
       <DecisionPanel key={`decision-${run.id}`} runId={run.id} findings={run.result?.findings ?? []} judge={run.result?.judge} coverage={run.result?.coverage} />}
     {!historical && run?.status === "done" && run.result?.verdict !== "pass" && canSubmit(session.role) && <FixDraftPanel runId={run.id} />}
 

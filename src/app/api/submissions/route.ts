@@ -7,6 +7,7 @@ import {
   secondsUntilNextUtcDay,
 } from "@/lib/model-budget";
 import { requireSameOrigin } from "@/lib/request-guard";
+import { currentRun } from "@/lib/review-workspace";
 import { chooseReviewer } from "@/lib/reviewer-choice";
 import { canSubmit } from "@/lib/roles";
 import { getSession } from "@/lib/session";
@@ -69,9 +70,9 @@ export async function POST(req: Request) {
     if (!canAccessDocument(session, document)) {
       return NextResponse.json({ error: "Not your document." }, { status: 403 });
     }
-    const previousRun = db.runs
-      .filter((r) => r.documentId === documentId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    // The current run (latest run of the latest version), the same one the
+    // submit form reads, not the newest run on any version.
+    const previousRun = currentRun(db, documentId);
     const inherited = previousRun?.jurisdictions?.filter((j) =>
       (SUPPORTED_JURISDICTIONS as readonly string[]).includes(j),
     );

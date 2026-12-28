@@ -67,6 +67,23 @@ export async function POST(req: Request) {
       { status: 409 },
     );
   }
+  if (result.status === "superseded") {
+    return NextResponse.json(
+      {
+        error:
+          "This review is no longer current: a newer version or re-run exists. Open the latest review and decide on that one.",
+        currentRunId: result.currentRunId,
+        currentUrl: `/documents/${result.documentId}`,
+      },
+      { status: 409 },
+    );
+  }
+  if (result.status === "own_document") {
+    return NextResponse.json(
+      { error: "You submitted this document, so another officer has to decide it." },
+      { status: 403 },
+    );
+  }
   if (result.status === "invalid_overrides") {
     return NextResponse.json({ error: result.message }, { status: 400 });
   }

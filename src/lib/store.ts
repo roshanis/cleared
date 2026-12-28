@@ -442,6 +442,7 @@ async function doCreateSubmission(
     // Find or create the document.
     let document: DocumentRecord;
     if (input.documentId) {
+      await tx.lockDocument(input.documentId);
       const found = await tx.getDocument(input.documentId);
       if (found) {
         document = found;
@@ -539,6 +540,7 @@ async function doRerunVersion(input: RerunInput): Promise<{ status: "created"; r
     }
     const version = await tx.getVersion(input.versionId);
     if (!version) return { status: "missing" };
+    await tx.lockDocument(version.documentId);
     const now = new Date().toISOString();
     if (input.reviewer === "model" && input.modelDailyCap !== undefined) {
       const used = await tx.countModelRunsOnUtcDay(now.slice(0, 10));
@@ -673,6 +675,8 @@ export type AddDecisionResult =
   | { status: "missing" }
   | { status: "not_decidable" }
   | { status: "duplicate" }
+  | { status: "superseded"; documentId: string; currentRunId: string | null }
+  | { status: "own_document" }
   | { status: "invalid_overrides"; message: string };
 
 export async function addDecision(
@@ -680,12 +684,29 @@ export async function addDecision(
 ): Promise<AddDecisionResult> {
   try {
     return await transact(async (tx): Promise<AddDecisionResult> => {
+      const found = await tx.getRun(input.runId);
+      if (!found) return { status: "missing" };
+      // Serialize with revisions and reruns of the same document, then read
+      // the run again under the lock so the currency check below holds.
+      await tx.lockDocument(found.documentId);
       const run = await tx.getRun(input.runId);
       if (!run || run.status !== "done" || !run.result) {
         return { status: "missing" };
       }
       if (run.result.verdict === "pass") {
         return { status: "not_decidable" };
+      }
+      // A tab opened before a newer version or rerun still shows the old run;
+      // a decision recorded there would rule on a review nobody is looking at.
+      const current = await tx.latestRunOfDocument(run.documentId);
+      if (current?.id !== run.id) {
+        return { status: "superseded", documentId: run.documentId, currentRunId: current?.id ?? null };
+      }
+      // Separation of duties: whoever submitted the communication cannot be
+      // the one who approves or rejects it.
+      const document = await tx.getDocument(run.documentId);
+      if (input.actorId && document?.authorId === input.actorId) {
+        return { status: "own_document" };
       }
       const gaps = run.result.coverage?.filter(check => ["uncertain", "unsupported", "omitted"].includes(check.status)).map(check => check.criterionId) ?? [];
       if (input.action === "approve" && gaps.some(id => !input.acknowledgedCoverageGaps?.includes(id))) {
@@ -881,12 +902,17 @@ export async function publishRubric(
 // Queries — pure helpers that operate on a Db snapshot (unchanged).
 // ---------------------------------------------------------------------------
 
+/**
+ * Newest run of a version. Ties on createdAt go to the later insert, the same
+ * rule Tx.latestRunOfDocument applies, so the page, the queue and the
+ * decision check always agree on which run is current.
+ */
 export function latestRunForVersion(db: Db, versionId: string): ReviewRun | null {
-  return (
-    db.runs
-      .filter((r) => r.versionId === versionId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null
-  );
+  let latest: ReviewRun | null = null;
+  for (const run of db.runs) {
+    if (run.versionId === versionId && (!latest || run.createdAt >= latest.createdAt)) latest = run;
+  }
+  return latest;
 }
 
 export function decisionForRun(db: Db, runId: string): Decision | null {

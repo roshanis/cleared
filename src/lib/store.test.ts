@@ -10,6 +10,7 @@ import {
   demoPersonaUsers,
   MixedStoreResetError,
   resetDemoData,
+  rerunVersion,
   resetStoreForTests,
   reviewQueue,
   saveRubricDraft,
@@ -254,5 +255,38 @@ describe("store", () => {
     await resetStoreForTests(true);
     await saveRubricDraft(defaultRubricDraft, "Real Admin");
     await expect(resetDemoData()).rejects.toBeInstanceOf(MixedStoreResetError);
+  });
+
+  it("refuses a decision on a run that a newer version or rerun has superseded", async () => {
+    const decide = (runId: string) => addDecision({
+      runId, officer: "Devon Park", actorId: "usr_officer", action: "approve",
+      note: "ok", overrides: [{ findingIndex: 0, action: "dismiss" }],
+    });
+    const done = (runId: string) => updateRun(runId, { status: "done", result: failResult, finishedAt: new Date().toISOString() });
+
+    const first = await createSubmission({ title: "Doc", content: "v1", author: "Maya", actorId: "usr_author", reviewer: "heuristic" });
+    await done(first.run.id);
+
+    // Stale tab after a rerun of the same version.
+    const rerun = await rerunVersion({ versionId: first.version.id, reviewer: "heuristic", actorId: "usr_author" });
+    if (rerun.status !== "created") throw new Error("unreachable");
+    await done(rerun.run.id);
+    const afterRerun = await decide(first.run.id);
+    expect(afterRerun).toEqual({ status: "superseded", documentId: first.document.id, currentRunId: rerun.run.id });
+
+    // Stale tab after a new version.
+    const second = await createSubmission({ title: "Doc", content: "v2", author: "Maya", actorId: "usr_author", documentId: first.document.id, reviewer: "heuristic" });
+    await done(second.run.id);
+    expect((await decide(rerun.run.id)).status).toBe("superseded");
+
+    expect((await decide(second.run.id)).status).toBe("created");
+  });
+
+  it("refuses a decision by the person who submitted the document", async () => {
+    const { run } = await createSubmission({ title: "Own", content: "x", author: "Priya Nair", actorId: "usr_admin", reviewer: "heuristic" });
+    await updateRun(run.id, { status: "done", result: failResult, finishedAt: new Date().toISOString() });
+    const input = { runId: run.id, officer: "Priya Nair", action: "approve" as const, note: "fine", overrides: [{ findingIndex: 0, action: "dismiss" as const }] };
+    expect((await addDecision({ ...input, actorId: "usr_admin" })).status).toBe("own_document");
+    expect((await addDecision({ ...input, officer: "Devon Park", actorId: "usr_officer" })).status).toBe("created");
   });
 });
