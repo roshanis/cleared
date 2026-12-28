@@ -8,7 +8,9 @@ import { Card, PageHeader, StatusBadge, VerdictBadge, buttonClass, relativeTime 
 import { canDecide, canExport, canRerun, canSubmit } from "@/lib/roles";
 import { requireSession } from "@/lib/session";
 import { canAccessDocument } from "@/lib/access";
-import { decisionForRun, getDb } from "@/lib/store";
+import { decisionForRun, getDb, type FindingOverride } from "@/lib/store";
+import { provenanceLabel } from "@/lib/provenance";
+import type { Finding } from "@/schema";
 import { currentRun, documentHistory, selectRun, runHref } from "@/lib/review-workspace";
 
 /** Name the tab after the document — reviewers keep several open at once. */
@@ -46,6 +48,7 @@ export default async function DocumentPage({ params, searchParams }: {
   const historical = !!run && run.id !== latestRun?.id;
   const decision = run ? decisionForRun(db, run.id) : null;
   const ownDocument = document.authorId != null && document.authorId === session.userId;
+  const provenance = provenanceLabel(run?.result?.provenance);
   const totalRuns = history.reduce((sum, entry) => sum + entry.runs.length, 0);
   const rubric = db.rubrics.find(r => r.version === run?.rubricVersion);
   const prev = history.find(entry => entry.version.number < (version?.number ?? 0))?.runs.find(r => r.result);
@@ -82,7 +85,7 @@ export default async function DocumentPage({ params, searchParams }: {
         </StatusBadge>
         {decision && <span className="text-sm text-muted">by {decision.officer} · {new Date(decision.createdAt).toLocaleDateString()}</span>}
       </div>
-      {run && <span className="break-all font-mono text-[11px] text-muted">Run {run.id}</span>}
+      {run && <span className="break-all font-mono text-[11px] text-muted">Run {run.id}{provenance && ` · ${provenance}`}{run.result?.provenance?.promptHash && ` · prompts ${run.result.provenance.promptHash}`}</span>}
       {decision && <p className="w-full border-t border-line pt-3 text-sm leading-6">{decision.note}</p>}
     </div>
 
@@ -113,8 +116,9 @@ export default async function DocumentPage({ params, searchParams }: {
             return <div key={item.id} className={`grid gap-3 border-t border-line p-5 sm:grid-cols-[1fr_auto] ${item.id === run?.id ? "bg-accent-soft/30" : ""}`}>
               <div>
                 <Link href={runHref(id, item.id)} aria-current={item.id === run?.id ? "page" : undefined} className="text-sm font-semibold text-accent-strong underline underline-offset-4">Review {entry.runs.length - index}{item.id === run?.id ? " · viewing" : ""}</Link>
-                <p className="mt-2 text-xs leading-5 text-muted">{new Date(item.createdAt).toLocaleString()} · {(item.jurisdictions ?? ["US"]).join(" / ")} · Rubric {item.rubricVersion} · {item.reviewer === "model" ? "Model" : "Demo"}</p>
+                <p className="mt-2 text-xs leading-5 text-muted">{new Date(item.createdAt).toLocaleString()} · {(item.jurisdictions ?? ["US"]).join(" / ")} · Rubric {item.rubricVersion} · {provenanceLabel(item.result?.provenance) ?? (item.reviewer === "model" ? "Model" : "Demo")}</p>
                 {recorded && <p className="mt-2 text-sm leading-6">{recorded.action === "approve" ? "Approved" : "Changes requested"} by {recorded.officer}: {recorded.note}</p>}
+                {recorded && recorded.overrides.length > 0 && <p className="mt-1 text-xs leading-5 text-muted">{dispositionSummary(recorded.overrides, item.result?.findings ?? [])}</p>}
               </div>
               <div>{item.result ? <VerdictBadge verdict={item.result.verdict} /> : <StatusBadge tone={item.status === "error" ? "fail" : "info"}>{item.status}</StatusBadge>}</div>
             </div>;
@@ -123,6 +127,16 @@ export default async function DocumentPage({ params, searchParams }: {
       </Card>
     </section>
   </div>;
+}
+
+/** "Confirmed C2 (#1) · Dismissed C4 (#2)": what the officer ruled on each finding. */
+function dispositionSummary(overrides: FindingOverride[], findings: Finding[]): string {
+  const part = (action: FindingOverride["action"], label: string) => {
+    const items = overrides.filter(o => o.action === action).sort((a, b) => a.findingIndex - b.findingIndex)
+      .map(o => `${findings[o.findingIndex]?.criterionId ?? "?"} (#${o.findingIndex + 1})`);
+    return items.length ? `${label} ${items.join(", ")}` : null;
+  };
+  return [part("accept", "Confirmed"), part("dismiss", "Dismissed")].filter(Boolean).join(" · ");
 }
 
 type StepState = "complete" | "active" | "failed" | "upcoming";

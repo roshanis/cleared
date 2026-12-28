@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { reviewResultSchema, type ReviewResult, type Coverage } from "@/schema";
+import { reviewResultSchema, type ReviewResult, type Coverage, type Provenance } from "@/schema";
 import { publicDemoEnabled, publicModelEnabled } from "@/lib/demo";
 import {
   renderRubricMarkdown,
@@ -79,6 +80,26 @@ const reviewerAreas: { area: CriterionArea; prompt: string }[] = [
   { area: "risk", prompt: "reviewer-risk" },
 ];
 
+/** Fingerprint of the prompts a model review runs on. */
+export function promptHash(): string {
+  const hash = createHash("sha256");
+  for (const name of [...reviewerAreas.map((r) => r.prompt), "judge"]) {
+    hash.update(name).update("\0").update(promptFile(name)).update("\0");
+  }
+  return hash.digest("hex").slice(0, 16);
+}
+
+function provenanceFor(reviewer: ReviewerKind): Provenance {
+  if (reviewer === "heuristic") return { reviewer };
+  const choice = resolveProvider();
+  return {
+    reviewer,
+    provider: choice?.kind,
+    modelId: choice?.modelId,
+    promptHash: promptHash(),
+  };
+}
+
 /**
  * The review pipeline: two reviewer subagents in parallel, then a
  * deterministic orchestration step in code (merge, dedupe, verdict rules).
@@ -91,6 +112,8 @@ export async function runReview(
   jurisdictions: string[] = ["US"],
 ): Promise<ReviewResult> {
   const sliced = sliceRubric(rubric, jurisdictions);
+  // Read before any call, so a config change mid-review cannot mislabel it.
+  const provenance = provenanceFor(reviewer);
 
   let perReviewer: ReviewerFinding[][];
   let coverage: Coverage[];
@@ -180,6 +203,7 @@ export async function runReview(
     jurisdictionVerdicts,
     judge: gated.judge,
     coverage,
+    provenance,
   });
 }
 

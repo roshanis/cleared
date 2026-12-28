@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Configured, LegalSection, Prose, UnconfiguredNotice } from "@/components/legal";
 import { PageHeader } from "@/components/ui";
-import { site, usesThirdPartyModel } from "@/lib/site";
+import { modelRecipient, site, usesThirdPartyModel } from "@/lib/site";
 
 export const metadata = {
   title: "Privacy",
@@ -11,6 +11,7 @@ export const metadata = {
 
 export default function PrivacyPage() {
   const thirdPartyModel = usesThirdPartyModel();
+  const recipient = modelRecipient() ?? "the model provider";
   return (
     <div>
       <PageHeader
@@ -75,11 +76,12 @@ export default function PrivacyPage() {
         <LegalSection heading="Where your text goes">
           {thirdPartyModel ? (
             <p>
-              This deployment is configured with an OpenAI API key, so the text
-              of each submitted document is sent to OpenAI to be reviewed and,
-              when you ask for fixes, rewritten. Do not paste anything into it
-              that you are not permitted to send to a third-party model
-              provider.
+              This deployment is configured with a model provider, so the text
+              of each submitted document is sent to {recipient} to be reviewed
+              and, when you ask for fixes, rewritten. If the daily model budget
+              runs out, a review falls back to the local demo reviewer and the
+              text is not sent. Do not paste anything into it that you are not
+              permitted to send to a third-party model provider.
             </p>
           ) : (
             <p>

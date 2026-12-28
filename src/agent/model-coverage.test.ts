@@ -33,4 +33,21 @@ describe("model coverage safety through the complete pipeline", () => {
     expect(result.coverage?.[0].status).toBe("uncertain");
     generate.mockReset();
   });
+
+  it("routes a fabricated quote the judge endorsed to a human, and records provenance", async () => {
+    vi.stubEnv("OPENAI_MODEL", "gpt-test");
+    generate.mockResolvedValueOnce({ object: { findings: [{ criterionId: "C2", severity: "critical", quote: "We guarantee 12% a year.", explanation: "Guarantee", recommendation: "Remove", evidenceType: "quote", confidence: "high" }], compliantCriteria: [], notApplicableCriteria: [] } })
+      .mockResolvedValueOnce({ object: { recommendedVerdict: "fail", rationale: "Clear guarantee.", challenges: [] } });
+    const result = await runReview("Returns may vary and are not guaranteed.", { criteria: [defaultRubricDraft.criteria.find(c => c.id === "C2")!], failOn: ["critical"] }, "model", ["US"]);
+    expect(result.verdict).toBe("needs_human_review");
+    expect(result.judge?.challenges).toHaveLength(1);
+    expect(result.provenance).toMatchObject({ reviewer: "model", provider: "openai", modelId: "gpt-test" });
+    expect(result.provenance?.promptHash).toMatch(/^[0-9a-f]{16}$/);
+    generate.mockReset();
+  });
+
+  it("records the demo reviewer as provenance on the heuristic path", async () => {
+    const result = await runReview("Hello.", defaultRubricDraft, "heuristic", ["US"]);
+    expect(result.provenance).toEqual({ reviewer: "heuristic" });
+  });
 });

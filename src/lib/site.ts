@@ -58,6 +58,23 @@ export function siteGaps(): string[] {
   return gaps;
 }
 
+/**
+ * Who receives document text, for the privacy notice: "OpenAI", "Hugging
+ * Face and the inference provider it routes to", or the configured endpoint's
+ * host. Null when no backend is configured.
+ */
+export function modelRecipient(): string | null {
+  const choice = resolveProvider();
+  if (!choice) return null;
+  if (choice.kind === "openai") return "OpenAI";
+  if (choice.kind === "huggingface") return "Hugging Face and the inference provider it routes the request to";
+  try {
+    return `the model endpoint at ${new URL(process.env.MODEL_BASE_URL ?? "").host}`;
+  } catch {
+    return "the configured model endpoint";
+  }
+}
+
 /** Whether the review pipeline sends document text to a third-party model. */
 export function usesThirdPartyModel(): boolean {
   // Any configured backend counts: OpenAI and the Hugging Face router plainly

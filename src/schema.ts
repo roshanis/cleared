@@ -41,6 +41,20 @@ export const judgeReportSchema = z.object({
   challenges: z.array(judgeChallengeSchema),
 });
 
+/**
+ * What produced a run, so an old result can be traced after OPENAI_MODEL,
+ * MODEL_PROVIDER or a prompt file changes. Stored inside the result JSON, so
+ * no driver migration; absent on runs from before it was recorded.
+ */
+export const provenanceSchema = z.object({
+  reviewer: z.enum(["model", "heuristic"]),
+  provider: z.enum(["openai", "huggingface", "compatible"]).optional(),
+  modelId: z.string().optional(),
+  /** sha256 of the reviewer and judge prompt files used, first 16 hex chars. */
+  promptHash: z.string().optional(),
+});
+export type Provenance = z.infer<typeof provenanceSchema>;
+
 export const reviewResultSchema = z.object({
   verdict: z.enum(verdicts),
   findings: z.array(findingSchema),
@@ -53,6 +67,7 @@ export const reviewResultSchema = z.object({
   judge: judgeReportSchema.optional(),
   /** Absent on historical runs; never infer coverage from zero findings. */
   coverage: z.array(coverageSchema).optional(),
+  provenance: provenanceSchema.optional(),
 });
 
 export type JudgeReport = z.infer<typeof judgeReportSchema>;
