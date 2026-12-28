@@ -30,10 +30,15 @@ describe("document ownership", () => {
     expect(canAccessDocument(impostor, doc())).toBe(false);
   });
 
-  it("falls back to the author name only for legacy rows without an id", () => {
+  it("gives no author a legacy row without an id, even one with the same name", () => {
     const legacy = doc({ authorId: null });
-    expect(ownsDocument(author(), legacy)).toBe(true);
-    expect(ownsDocument(author({ name: "Someone Else" }), legacy)).toBe(false);
+    const namesake = author({ userId: "usr_b", personaId: "usr_b" });
+    expect(ownsDocument(author(), legacy)).toBe(false);
+    expect(ownsDocument(namesake, legacy)).toBe(false);
+    expect(canAccessDocument(author(), legacy)).toBe(false);
+    // Staff can still open it, to map it to its real author.
+    expect(canAccessDocument(author({ role: "officer" }), legacy)).toBe(true);
+    expect(canAccessDocument(author({ role: "auditor" }), legacy)).toBe(true);
   });
 
   it("non-author roles retain full access", () => {

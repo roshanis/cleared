@@ -2,16 +2,17 @@ import type { Session } from "./session";
 import type { Db, DocumentRecord, ReviewRun } from "./store";
 
 /**
- * Author ownership is keyed on the stable user id; display names are neither
- * unique nor verified. The name comparison only remains as a fallback for
- * legacy rows created before documents carried an author id.
+ * Author ownership is keyed on the stable user id only. Display names are
+ * neither unique nor verified, so two authors called "John Smith" would both
+ * match a name. Legacy rows created before documents carried an author id
+ * stay visible to officers, admins and auditors, but no author owns them
+ * until an id is set on the row.
  */
 export function ownsDocument(
   session: Session,
   document: DocumentRecord,
 ): boolean {
-  if (document.authorId != null) return document.authorId === session.userId;
-  return document.author === session.name;
+  return document.authorId != null && document.authorId === session.userId;
 }
 
 export function canAccessDocument(

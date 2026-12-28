@@ -12,6 +12,7 @@ vi.mock("@/agent/run", () => ({
 vi.mock("@/lib/session", () => ({
   getSession: vi.fn(async () => ({
     personaId: "maya",
+    userId: "usr_maya",
     name: "Maya Chen",
     role: "author",
   })),
@@ -28,6 +29,7 @@ async function queuedRun() {
     title: "Provider failure test",
     content: "This customer email promises guaranteed returns.",
     author: "Maya Chen",
+    actorId: "usr_maya",
     reviewer: "model",
   });
   return run;
