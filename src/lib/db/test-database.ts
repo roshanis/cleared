@@ -17,3 +17,22 @@ export function testDatabaseUrl(
   }
   return url;
 }
+
+/**
+ * Give one suite its own schema inside the test database. Vitest runs files
+ * in parallel, and two suites truncating the same tables at once fail each
+ * other's assertions.
+ */
+export async function testSchemaUrl(url: string, schema: string): Promise<string> {
+  if (!/^[a-z_][a-z0-9_]*$/.test(schema)) throw new Error(`bad schema name: ${schema}`);
+  const { default: pg } = await import("pg");
+  const pool = new pg.Pool({ connectionString: url, max: 1 });
+  try {
+    await pool.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
+  } finally {
+    await pool.end();
+  }
+  const scoped = new URL(url);
+  scoped.searchParams.set("options", `-c search_path=${schema}`);
+  return scoped.toString();
+}

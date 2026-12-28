@@ -14,7 +14,7 @@ import type {
 import { UniqueViolationError, type StoreDriver, type Tx } from "./driver";
 import { createMemoryDriver } from "./memory";
 import { createSqliteDriver } from "./sqlite";
-import { testDatabaseUrl } from "./test-database";
+import { testDatabaseUrl, testSchemaUrl } from "./test-database";
 
 // ---------------------------------------------------------------------------
 // Fixtures — FK-valid graph: rubric v1 → document → version → run → decision.
@@ -144,12 +144,13 @@ if (pgTestUrl) {
   factories.push([
     "postgres",
     async () => {
+      const url = await testSchemaUrl(pgTestUrl, "driver_contract");
       const { createPostgresDriver } = await import("./postgres");
-      const driver = createPostgresDriver(pgTestUrl);
+      const driver = createPostgresDriver(url);
       await driver.init();
       const { default: pg } = await import("pg");
       const pool = new pg.Pool({
-        connectionString: pgTestUrl,
+        connectionString: url,
         max: 1,
       });
       await pool.query(

@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { ReviewResult } from "@/schema";
 import { createSqliteDriver } from "@/lib/db/sqlite";
 import { setDriverForTests } from "@/lib/db/index";
-import { testDatabaseUrl } from "@/lib/db/test-database";
+import { testDatabaseUrl, testSchemaUrl } from "@/lib/db/test-database";
 import {
   getDb,
   resetStoreForTests,
@@ -187,14 +187,17 @@ const pgTestUrl = testDatabaseUrl();
 
 describe.skipIf(!pgTestUrl)("concurrency: postgres", () => {
   beforeEach(async () => {
+    const url = await testSchemaUrl(pgTestUrl!, "store_concurrency");
     const { createPostgresDriver } = await import("@/lib/db/postgres");
-    const driver = createPostgresDriver(pgTestUrl!);
+    const driver = createPostgresDriver(url);
     setDriverForTests(driver);
 
-    // Truncate all tables so each test is clean.
+    // Create the tables first so a fresh schema can be truncated, then wipe
+    // them so each test is clean.
+    await driver.init();
     const { default: pg } = await import("pg");
     const pool = new pg.Pool({
-      connectionString: pgTestUrl!,
+      connectionString: url,
       max: 1,
     });
     try {
