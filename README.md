@@ -354,7 +354,7 @@ billing control.
 
 ## Runtime guardrails
 
-Production startup runs through `instrumentation.ts`, which calls
+Production startup runs through `src/instrumentation.ts`, which calls
 `assertProductionSafeEnv()` once per server process/function startup. In
 `NODE_ENV=production`, the app fails closed with a plain error if demo flags
 are set without `ALLOW_DEMO_DEPLOY=1`, if `AUTH_SECRET` is missing, or if no

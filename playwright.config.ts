@@ -45,6 +45,9 @@ export default defineConfig({
       // about the production identity path.
       DEMO_AUTH: "1",
       DEMO_PUBLIC: "1",
+      // `next start` runs as production, where the startup guard refuses
+      // demo flags (and missing Postgres) without this explicit opt-in.
+      ALLOW_DEMO_DEPLOY: "1",
       AUTH_SECRET: "e2e-secret-not-for-production",
     },
   },

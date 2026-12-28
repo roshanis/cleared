@@ -104,7 +104,7 @@ production safety checks:
 - `ALLOW_DEMO_DEPLOY` — must be unset
 - `APP_ACCESS_CODE` — must be unset (only used with persona demo)
 
-The production startup check (`instrumentation.ts`) will refuse to serve if
+The production startup check (`src/instrumentation.ts`) will refuse to serve if
 `DEMO_AUTH=1` or `DEMO_PUBLIC=1` is set without `ALLOW_DEMO_DEPLOY=1`.
 
 ---
