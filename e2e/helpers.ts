@@ -62,10 +62,15 @@ export async function seat(
   const page = await context.newPage();
   await page.goto("/login");
   const origin = new URL(page.url()).origin;
-  await page.request.post(`${origin}/api/auth/login`, {
+  const login = await page.request.post(`${origin}/api/auth/login`, {
     headers: { "Content-Type": "application/json", Origin: origin },
     data: { personaId: persona },
   });
+  // An unknown persona otherwise renders the signed-out page and the spec
+  // goes on to assert against the wrong screen.
+  if (!login.ok()) {
+    throw new Error(`demo login as ${persona} failed: ${login.status()} ${await login.text()}`);
+  }
   return page;
 }
 
