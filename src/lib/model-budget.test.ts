@@ -1,10 +1,8 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import {
-  dailyModelCap,
-  demoModelDailyCap,
-  modelBudgetStatus,
-  underDailyModelCap,
-} from "./model-budget";
+import { dailyModelCap, modelBudgetStatus } from "./model-budget";
+
+const allowed = (runs: { reviewer: string; createdAt: string }[], nowIso: string, cap: number) =>
+  modelBudgetStatus({ runs, nowIso, cap }).allowed;
 
 describe("model review budget", () => {
   afterEach(() => {
@@ -19,8 +17,8 @@ describe("model review budget", () => {
       { reviewer: "heuristic", createdAt: "2026-07-08T12:00:00.000Z" },
     ];
 
-    expect(underDailyModelCap(runs, now, 2)).toBe(true);
-    expect(underDailyModelCap(runs, now, 1)).toBe(false);
+    expect(allowed(runs, now, 2)).toBe(true);
+    expect(allowed(runs, now, 1)).toBe(false);
   });
 
   it("allows cap minus one and blocks at cap or above", () => {
@@ -30,22 +28,23 @@ describe("model review budget", () => {
       createdAt: `2026-07-08T10:${String(minute).padStart(2, "0")}:00.000Z`,
     });
 
-    expect(underDailyModelCap([modelRun(1)], now, 2)).toBe(true);
-    expect(underDailyModelCap([modelRun(1), modelRun(2)], now, 2)).toBe(false);
+    expect(allowed([modelRun(1)], now, 2)).toBe(true);
+    expect(allowed([modelRun(1), modelRun(2)], now, 2)).toBe(false);
     expect(
-      underDailyModelCap([modelRun(1), modelRun(2), modelRun(3)], now, 2),
+      allowed([modelRun(1), modelRun(2), modelRun(3)], now, 2),
     ).toBe(false);
   });
 
-  it("parses the demo model daily cap defensively", () => {
+  it("parses the legacy demo model daily cap defensively", () => {
+    vi.stubEnv("GLOBAL_MODEL_DAILY_CAP", "");
     vi.stubEnv("DEMO_MODEL_DAILY_CAP", "");
-    expect(demoModelDailyCap()).toBe(200);
+    expect(dailyModelCap()).toBe(200);
 
     vi.stubEnv("DEMO_MODEL_DAILY_CAP", "garbage");
-    expect(demoModelDailyCap()).toBe(200);
+    expect(dailyModelCap()).toBe(200);
 
     vi.stubEnv("DEMO_MODEL_DAILY_CAP", "12");
-    expect(demoModelDailyCap()).toBe(12);
+    expect(dailyModelCap()).toBe(12);
   });
 
   it("uses GLOBAL_MODEL_DAILY_CAP as the generalized cap with demo cap fallback", () => {

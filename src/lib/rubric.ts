@@ -60,7 +60,7 @@ export interface RubricVersion extends RubricDraft {
   goldenGate: GoldenGateReport | null;
 }
 
-/** Mirrors src/prompts/rubric.md — the seed for rubric version 1. */
+/** The seed for rubric version 1. */
 export const defaultRubricDraft: RubricDraft = {
   criteria: [
     {

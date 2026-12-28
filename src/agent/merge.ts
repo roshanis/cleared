@@ -41,11 +41,10 @@ export function mergeFindings(
         f.criterionId === normalized.criterionId &&
         quotesOverlap(f.quote, normalized.quote),
     );
-    if (dupe) {
-      // Two reviewers agreeing raises confidence.
-      if (normalized.confidence === "high") dupe.confidence = "high";
-      continue;
-    }
+    // The two reviewers get disjoint criteria by area, so a duplicate comes
+    // from one reviewer repeating itself. Keep the first; agreement between
+    // reviewers is not something this step can observe.
+    if (dupe) continue;
     merged.push(normalized);
   }
 

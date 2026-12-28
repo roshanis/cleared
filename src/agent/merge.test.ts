@@ -55,7 +55,7 @@ describe("mergeFindings", () => {
     expect(merged.map((f) => f.criterionId)).toEqual(["C4", "C5"]);
   });
 
-  it("upgrades confidence when a second reviewer agrees", () => {
+  it("keeps one copy of a duplicate finding without raising its confidence", () => {
     const merged = mergeFindings(
       [
         [finding("C3", "outperformed Vanguard", { confidence: "low" })],
@@ -64,6 +64,6 @@ describe("mergeFindings", () => {
       criteria,
     );
     expect(merged).toHaveLength(1);
-    expect(merged[0].confidence).toBe("high");
+    expect(merged[0].confidence).toBe("low");
   });
 });

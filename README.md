@@ -414,7 +414,7 @@ evals/            golden set, grading harness, pipeline eval, eval CLI
 GOAL.md targeted Vercel's eve agent framework. eve shipped after this
 implementation's knowledge cutoff and its docs weren't reachable during the
 build, so rather than guess at its API the review pipeline is implemented
-directly on the Vercel AI SDK — deployable today, with the agent definition
-kept portable in `src/agent.config.ts` + `src/prompts/`. Migrating the
+directly on the Vercel AI SDK — deployable today, with the prompts kept in
+`src/prompts/`. Migrating the
 pipeline onto eve (durable execution, built-in approvals) is a contained swap
 inside `src/agent/run.ts` and the two API routes that call it.

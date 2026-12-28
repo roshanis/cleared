@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 export function ReviewProgress({ elapsedMs, submitting = false, children }: {
-  elapsedMs: number; reducedMotion?: boolean; submitting?: boolean; children?: ReactNode;
+  elapsedMs: number; submitting?: boolean; children?: ReactNode;
 }) {
   return <div role="status" className="rounded-xl border border-accent/25 bg-accent-soft/50 p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">

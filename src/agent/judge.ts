@@ -38,8 +38,6 @@ export interface GatedReview {
   verdict: ReviewResult["verdict"];
   jurisdictionVerdicts: { jurisdiction: string; verdict: ReviewResult["verdict"] }[];
   judge: JudgeReport;
-  /** Set when the judge endorsed cleanly — its rationale replaces the summary. */
-  summaryOverride?: string;
 }
 
 /**
@@ -83,8 +81,6 @@ export function applyJudgeGating({
     verdict,
     jurisdictionVerdicts,
     judge: { verdictAgreed, rationale: judge.rationale, challenges },
-    summaryOverride:
-      verdictAgreed && challenges.length === 0 ? judge.rationale : undefined,
   };
 }
 

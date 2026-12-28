@@ -1,12 +1,5 @@
 const DEFAULT_MODEL_DAILY_CAP = 200;
 
-export function demoModelDailyCap(): number {
-  return parseNonNegativeInt(
-    process.env.DEMO_MODEL_DAILY_CAP,
-    DEFAULT_MODEL_DAILY_CAP,
-  );
-}
-
 export function dailyModelCap(
   env: Record<string, string | undefined> = process.env,
 ): number {
@@ -15,22 +8,6 @@ export function dailyModelCap(
 
   const demoCap = parseOptionalNonNegativeInt(env.DEMO_MODEL_DAILY_CAP);
   return demoCap ?? DEFAULT_MODEL_DAILY_CAP;
-}
-
-export function underDailyModelCap(
-  runs: { reviewer: string; createdAt: string }[],
-  nowIso: string,
-  cap: number,
-): boolean {
-  if (cap <= 0) return false;
-  const today = utcDayKey(nowIso);
-  if (!today) return false;
-
-  const used = runs.filter(
-    (run) => run.reviewer === "model" && utcDayKey(run.createdAt) === today,
-  ).length;
-
-  return used < cap;
 }
 
 export function modelBudgetStatus({
@@ -80,10 +57,6 @@ export function secondsUntilNextUtcDay(iso: string): number {
     date.getUTCDate() + 1,
   );
   return Math.max(1, Math.ceil((nextUtcMidnight - date.getTime()) / 1000));
-}
-
-function parseNonNegativeInt(raw: string | undefined, fallback: number): number {
-  return parseOptionalNonNegativeInt(raw) ?? fallback;
 }
 
 function parseOptionalNonNegativeInt(raw: string | undefined): number | null {

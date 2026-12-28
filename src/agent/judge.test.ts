@@ -28,7 +28,7 @@ const endorseAll = (verdict: JudgeOutput["recommendedVerdict"]): JudgeOutput => 
 describe("applyJudgeGating — the deterministic gating matrix", () => {
   const rubric = defaultRubricDraft;
 
-  it("endorse-all + agreement: verdict stands, rationale becomes the summary", () => {
+  it("endorse-all + agreement: verdict stands and the rationale is kept", () => {
     const findings = [finding("C2")];
     const gated = applyJudgeGating({
       findings,
@@ -37,7 +37,7 @@ describe("applyJudgeGating — the deterministic gating matrix", () => {
       jurisdictions: ["US"],
     });
     expect(gated.verdict).toBe("fail");
-    expect(gated.summaryOverride).toContain("accurate");
+    expect(gated.judge.rationale).toContain("accurate");
     expect(gated.judge.verdictAgreed).toBe(true);
   });
 
