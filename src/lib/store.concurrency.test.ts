@@ -3,7 +3,8 @@
  * correctly and that duplicate-decision races are detected atomically.
  *
  * Runs against the memory driver and the SQLite driver (using a per-test temp
- * file). Postgres cases are skipped unless DATABASE_URL is set.
+ * file). Postgres cases are skipped unless TEST_DATABASE_URL is set; they never
+ * connect to the application database.
  */
 
 import { mkdtempSync } from "node:fs";
@@ -13,6 +14,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { ReviewResult } from "@/schema";
 import { createSqliteDriver } from "@/lib/db/sqlite";
 import { setDriverForTests } from "@/lib/db/index";
+import { testDatabaseUrl } from "@/lib/db/test-database";
 import {
   getDb,
   resetStoreForTests,
@@ -178,19 +180,21 @@ describe("concurrency: sqlite", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Postgres driver variant — only when DATABASE_URL is set
+// Postgres driver variant — only when TEST_DATABASE_URL is set
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!process.env.DATABASE_URL)("concurrency: postgres", () => {
+const pgTestUrl = testDatabaseUrl();
+
+describe.skipIf(!pgTestUrl)("concurrency: postgres", () => {
   beforeEach(async () => {
     const { createPostgresDriver } = await import("@/lib/db/postgres");
-    const driver = createPostgresDriver();
+    const driver = createPostgresDriver(pgTestUrl!);
     setDriverForTests(driver);
 
     // Truncate all tables so each test is clean.
     const { default: pg } = await import("pg");
     const pool = new pg.Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: pgTestUrl!,
       max: 1,
     });
     try {

@@ -255,6 +255,15 @@ connection string. The app bootstraps the schema and seeds demo data on first
 access automatically. The legacy `.data/db.json` can be deleted — the store
 reseeds from scratch on first run.
 
+Remote Postgres connections require a verified TLS certificate; `sslmode`
+query parameters in the URL are ignored. For a database signed by a private
+CA, put the PEM in `DATABASE_CA_CERT`. `DATABASE_SSL_ALLOW_UNVERIFIED=1` turns
+verification off and should only be used to diagnose a connection.
+
+`npm test` never connects to `DATABASE_URL` or `POSTGRES_URL`. The Postgres
+driver and concurrency suites run only when `TEST_DATABASE_URL` names a
+separate, disposable database, because they truncate its tables.
+
 Concurrent writes are safe: SQLite uses `BEGIN IMMEDIATE` transactions
 serialized in-process; Postgres uses interactive transactions with unique
 constraints as the conflict arbiter.

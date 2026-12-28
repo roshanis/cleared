@@ -14,6 +14,7 @@ import type {
 import { UniqueViolationError, type StoreDriver, type Tx } from "./driver";
 import { createMemoryDriver } from "./memory";
 import { createSqliteDriver } from "./sqlite";
+import { testDatabaseUrl } from "./test-database";
 
 // ---------------------------------------------------------------------------
 // Fixtures — FK-valid graph: rubric v1 → document → version → run → decision.
@@ -114,7 +115,7 @@ async function seedGraph(tx: Tx, run: ReviewRun = runFixture()) {
 }
 
 // ---------------------------------------------------------------------------
-// Driver factories under contract. Postgres joins only when DATABASE_URL is
+// Driver factories under contract. Postgres joins only when TEST_DATABASE_URL is
 // set (no live database required for the default run).
 // ---------------------------------------------------------------------------
 
@@ -138,16 +139,17 @@ const factories: Array<[string, () => Promise<StoreDriver>]> = [
   ],
 ];
 
-if (process.env.DATABASE_URL) {
+const pgTestUrl = testDatabaseUrl();
+if (pgTestUrl) {
   factories.push([
     "postgres",
     async () => {
       const { createPostgresDriver } = await import("./postgres");
-      const driver = createPostgresDriver();
+      const driver = createPostgresDriver(pgTestUrl);
       await driver.init();
       const { default: pg } = await import("pg");
       const pool = new pg.Pool({
-        connectionString: process.env.DATABASE_URL,
+        connectionString: pgTestUrl,
         max: 1,
       });
       await pool.query(

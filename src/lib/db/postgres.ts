@@ -24,12 +24,60 @@ import type { Db } from "@/lib/store";
 // ---------------------------------------------------------------------------
 
 type GlobalWithPool = typeof globalThis & {
-  __clearedPgPool?: import("pg").Pool;
+  __clearedPgPools?: Map<string, import("pg").Pool>;
 };
 
-async function getPool(): Promise<import("pg").Pool> {
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+// pg lets these query parameters override the `ssl` option we pass, and some
+// of its sslmode values (no-verify) turn verification off. Strip them so the
+// TLS policy below is the only one that applies.
+const SSL_PARAMS = ["sslmode", "ssl", "sslrootcert", "sslcert", "sslkey", "uselibpqcompat"];
+
+export interface PgConnectionConfig {
+  connectionString: string;
+  ssl: false | { rejectUnauthorized: boolean; ca?: string };
+}
+
+/**
+ * TLS policy for the Postgres pool. Remote hosts get a verified certificate,
+ * because an unverified TLS session gives no assurance about who is holding
+ * the compliance record. A private CA goes in DATABASE_CA_CERT; turning
+ * verification off takes an explicit DATABASE_SSL_ALLOW_UNVERIFIED=1.
+ */
+export function pgConnectionConfig(
+  raw: string,
+  env: Record<string, string | undefined> = process.env,
+): PgConnectionConfig {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    // Not URL-shaped (key=value form): pass it through and verify TLS.
+    return { connectionString: raw, ssl: { rejectUnauthorized: true } };
+  }
+  const sslmode = url.searchParams.get("sslmode");
+  for (const param of SSL_PARAMS) url.searchParams.delete(param);
+  const connectionString = url.toString();
+
+  // An empty host means a Unix socket, which never leaves the machine.
+  const host = url.hostname.toLowerCase();
+  if (sslmode === "disable" || host === "" || LOCAL_HOSTS.has(host)) {
+    return { connectionString, ssl: false };
+  }
+  const ca = env.DATABASE_CA_CERT?.trim() || undefined;
+  const rejectUnauthorized = env.DATABASE_SSL_ALLOW_UNVERIFIED !== "1";
+  return { connectionString, ssl: ca ? { rejectUnauthorized, ca } : { rejectUnauthorized } };
+}
+
+export function appConnectionString(): string {
+  return process.env.DATABASE_URL ?? process.env.POSTGRES_URL ?? "";
+}
+
+async function getPool(rawConnectionString: string): Promise<import("pg").Pool> {
   const g = globalThis as GlobalWithPool;
-  if (g.__clearedPgPool) return g.__clearedPgPool;
+  const pools = (g.__clearedPgPools ??= new Map());
+  const existing = pools.get(rawConnectionString);
+  if (existing) return existing;
 
   let pg: typeof import("pg");
   try {
@@ -45,23 +93,15 @@ async function getPool(): Promise<import("pg").Pool> {
     );
   }
 
-  const connectionString =
-    process.env.DATABASE_URL ?? process.env.POSTGRES_URL ?? "";
-
-  // Enable SSL unless the host is localhost or sslmode=disable is in the URL
-  const isLocal =
-    connectionString.includes("localhost") ||
-    connectionString.includes("127.0.0.1") ||
-    connectionString.includes("sslmode=disable");
-
+  const { connectionString, ssl } = pgConnectionConfig(rawConnectionString);
   const pool = new pg.Pool({
     connectionString,
     max: 3,
     idleTimeoutMillis: 10_000,
-    ssl: isLocal ? false : { rejectUnauthorized: false },
+    ssl,
   });
 
-  g.__clearedPgPool = pool;
+  pools.set(rawConnectionString, pool);
   return pool;
 }
 
@@ -521,7 +561,9 @@ function isUniqueViolation(err: unknown): boolean {
 // Driver factory
 // ---------------------------------------------------------------------------
 
-export function createPostgresDriver(): StoreDriver {
+export function createPostgresDriver(
+  connectionString: string = appConnectionString(),
+): StoreDriver {
   // Postgres transactions are not serialized in-process (the DB handles
   // concurrency), but we still use a serial queue for snapshot() so the
   // returned arrays reflect a single consistent point in time.
@@ -531,7 +573,7 @@ export function createPostgresDriver(): StoreDriver {
     kind: "postgres",
 
     async init(): Promise<void> {
-      const pool = await getPool();
+      const pool = await getPool(connectionString);
       const client = await pool.connect();
       try {
         await client.query(SCHEMA_DDL);
@@ -542,7 +584,7 @@ export function createPostgresDriver(): StoreDriver {
 
     snapshot(): Promise<Db> {
       return snapshotQueue(async () => {
-        const pool = await getPool();
+        const pool = await getPool(connectionString);
         const client = await pool.connect();
         try {
           await client.query("BEGIN");
@@ -585,7 +627,7 @@ export function createPostgresDriver(): StoreDriver {
     },
 
     async transact<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
-      const pool = await getPool();
+      const pool = await getPool(connectionString);
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
@@ -605,7 +647,7 @@ export function createPostgresDriver(): StoreDriver {
     },
 
     async schemaVersion(): Promise<number> {
-      const pool = await getPool();
+      const pool = await getPool(connectionString);
       const client = await pool.connect();
       try {
         const res = await client.query(

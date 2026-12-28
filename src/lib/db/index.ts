@@ -22,6 +22,9 @@ let overrideDriver: StoreDriver | null = null;
 let defaultDriver: StoreDriver | null = null;
 
 function createDefaultDriver(): StoreDriver {
+  // Tests never reach the application database, even when DATABASE_URL is
+  // exported in the shell; the Postgres suites opt in via TEST_DATABASE_URL.
+  if (process.env.NODE_ENV === "test") return createMemoryDriver();
   if (process.env.DATABASE_URL ?? process.env.POSTGRES_URL) {
     // Lazy: createPostgresDriver() is imported asynchronously inside the
     // factory to keep pg out of the module graph unless needed.
@@ -54,7 +57,6 @@ function createDefaultDriver(): StoreDriver {
     };
   }
 
-  if (process.env.NODE_ENV === "test") return createMemoryDriver();
   if (process.env.VERCEL) return createMemoryDriver();
 
   // Default: local SQLite
