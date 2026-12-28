@@ -4,7 +4,7 @@
  * cannot be located with high confidence is reported, never guessed into
  * the wrong passage.
  */
-import { locateQuote } from "./quote-location";
+import { locateUniqueQuote } from "./quote-location";
 
 export interface Fix {
   findingIndex: number;
@@ -28,7 +28,7 @@ export interface PatchResult {
 }
 
 function locate(content: string, quote: string): { start: number; end: number } | null {
-  const located = locateQuote(content, quote);
+  const located = locateUniqueQuote(content, quote);
   return located ? { start: located.start, end: located.end } : null;
 }
 

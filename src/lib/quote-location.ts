@@ -177,3 +177,38 @@ export function locateQuote(content: string, quote: string): QuoteLocation | nul
     findFuzzy(content, contentTokens, quoteTokens)
   );
 }
+
+function countNormalizedMatches(contentTokens: Token[], quoteTokens: Token[]): number {
+  const needle = quoteTokens.map((token) => token.value);
+  if (needle.length === 0) return 0;
+  let count = 0;
+  for (let i = 0; i <= contentTokens.length - needle.length; i++) {
+    if (needle.every((token, offset) => contentTokens[i + offset].value === token)) count++;
+  }
+  return count;
+}
+
+/**
+ * Stricter than locateQuote, for code that rewrites the document: the quote
+ * must match exactly or after harmless normalization, and only once. A
+ * one-token fuzzy match can hide a dropped "not", and a repeated passage
+ * leaves no way to know which copy the reviewer meant.
+ */
+export function locateUniqueQuote(content: string, quote: string): QuoteLocation | null {
+  const located = locateQuote(content, quote);
+  if (!located || located.method === "token-fuzzy") return null;
+  const trimmed = quote.trim();
+  if (located.method === "exact" && content.indexOf(trimmed, located.start + 1) !== -1) return null;
+  if (countNormalizedMatches(tokenize(content), tokenize(trimmed)) > 1) return null;
+  return located;
+}
+
+/**
+ * Whether a reviewer's quote is grounded in the document: found verbatim or
+ * after harmless normalization. A fuzzy match is not enough to treat the
+ * quote as evidence, for the same reason it is not enough to patch.
+ */
+export function quoteIsVerified(content: string, quote: string): boolean {
+  const located = locateQuote(content, quote);
+  return !!located && located.method !== "token-fuzzy";
+}

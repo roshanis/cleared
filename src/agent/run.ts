@@ -11,6 +11,7 @@ import {
   type RubricDraft,
 } from "@/lib/rubric";
 import { heuristicReview, heuristicSupports } from "./heuristic";
+import { withEvidenceChallenges } from "./evidence";
 import { applyJudgeGating, heuristicJudge, modelJudge } from "./judge";
 import { mergeFindings, type ReviewerFinding } from "./merge";
 import { modelReview } from "./model-reviewer";
@@ -148,7 +149,9 @@ export async function runReview(
         });
   const gated = applyJudgeGating({
     findings,
-    judge: judgeOutput,
+    // Quotes are checked against the document in code, whatever the judge
+    // said about them.
+    judge: withEvidenceChallenges(judgeOutput, document, findings),
     rubric: sliced,
     jurisdictions,
   });

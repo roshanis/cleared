@@ -83,7 +83,8 @@ describe("applyFixes", () => {
     expect(patched).toBe("Returns may vary.");
   });
 
-  it("replaces a single-token light paraphrase only when confidence is high", () => {
+  it("does not apply a fix to a one-token paraphrase", () => {
+    // One token is all it takes to drop a "not" and reverse a claim.
     const content =
       "The strategy offers returns you can count on every quarter for retirees.";
     const { patched, applied, unlocated } = applyFixes(content, [
@@ -92,9 +93,28 @@ describe("applyFixes", () => {
         "returns that can vary each quarter",
       ),
     ]);
-    expect(applied).toHaveLength(1);
-    expect(unlocated).toHaveLength(0);
-    expect(patched).toContain("returns that can vary each quarter");
+    expect(applied).toHaveLength(0);
+    expect(unlocated).toHaveLength(1);
+    expect(patched).toBe(content);
+  });
+
+  it("does not rewrite a passage whose quote dropped a negation", () => {
+    const content = "This fund is not guaranteed to return your capital in any year.";
+    const { patched, applied } = applyFixes(content, [
+      replaceFix("This fund is guaranteed to return your capital in any year", "x"),
+    ]);
+    expect(applied).toHaveLength(0);
+    expect(patched).toBe(content);
+  });
+
+  it("does not guess between repeated passages", () => {
+    const content = "Returns are guaranteed. Read on. Returns are guaranteed.";
+    const { patched, applied, unlocated } = applyFixes(content, [
+      replaceFix("Returns are guaranteed.", "Returns can vary."),
+    ]);
+    expect(applied).toHaveLength(0);
+    expect(unlocated).toHaveLength(1);
+    expect(patched).toBe(content);
   });
 
   it("never guesses when a paraphrase changes too much", () => {
