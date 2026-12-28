@@ -290,12 +290,53 @@ export interface ResetDemoDataResult {
   decisions: number;
 }
 
+/** Thrown when a demo reset would delete work that a demo persona did not create. */
+export class MixedStoreResetError extends Error {
+  constructor(readonly foreign: { documents: number; runs: number; decisions: number; rubrics: number }) {
+    super(
+      "This workspace holds work from accounts other than the demo personas, so a demo reset would erase part of the audit record. Reset is only available on a store used solely for the demo.",
+    );
+    this.name = "MixedStoreResetError";
+  }
+}
+
+/**
+ * Count the rows a demo reset would delete that no demo persona owns. A row
+ * with no actor id predates attribution and is treated as real work, because
+ * there is no way to tell it apart from a customer's.
+ */
+export function foreignWorkInStore(db: Db) {
+  const demoIds = new Set(demoPersonaUsers.map((user) => user.id));
+  const demoNames = new Set(demoPersonaUsers.map((user) => user.displayName));
+  const isDemo = (id: string | null | undefined) => id != null && demoIds.has(id);
+  return {
+    documents: db.documents.filter((d) => !isDemo(d.authorId)).length,
+    runs: db.runs.filter((r) => !isDemo(r.actorId)).length,
+    decisions: db.decisions.filter((d) => !isDemo(d.actorId)).length,
+    // Rubrics carry only a display name. The seed credits a demo persona, so
+    // any other author means a real admin edited the rubric.
+    rubrics: db.rubrics.filter((r) => !demoNames.has(r.author)).length,
+  };
+}
+
+/**
+ * Restore the demo dataset. This deletes every document, run, decision and
+ * rubric, so it refuses to run while the store holds work from anyone but
+ * the demo personas: a demo admin must not be able to wipe a real record.
+ */
 export async function resetDemoData(): Promise<ResetDemoDataResult> {
   await ensureReady();
   const seedDb = await buildSeedDb(true);
   const demoPersonaIds = new Set(demoPersonaUsers.map((user) => user.id));
 
   await getDriver().transact(async (tx) => {
+    // Lock out concurrent writes on Postgres so a real submission cannot land
+    // between the check and the wipe.
+    await tx.lockAll();
+    const foreign = foreignWorkInStore(await tx.readAll());
+    if (Object.values(foreign).some((n) => n > 0)) {
+      throw new MixedStoreResetError(foreign);
+    }
     // Resetting demo data must not destroy real accounts: keep every
     // OAuth-provisioned/invited user record across the wipe.
     const preservedUsers = (await tx.listUsers()).filter(

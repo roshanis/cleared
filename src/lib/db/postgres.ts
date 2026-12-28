@@ -212,6 +212,20 @@ const SCHEMA_DDL = `
 // Tx factory — wraps a pg.PoolClient with $1…$n placeholders
 // ---------------------------------------------------------------------------
 
+// Sequential on purpose: pg deprecates concurrent queries on one client.
+async function readAllPg(client: import("pg").PoolClient): Promise<Db> {
+  const all = async <T>(table: string, map: (row: SqlRow) => T) =>
+    (await client.query(`SELECT * FROM ${table} ORDER BY seq`)).rows.map(map);
+  return {
+    users: await all("users", rowToUser),
+    documents: await all("documents", rowToDocument),
+    versions: await all("versions", rowToVersion),
+    runs: await all("runs", rowToRun),
+    decisions: await all("decisions", rowToDecision),
+    rubrics: await all("rubrics", rowToRubric),
+  };
+}
+
 function makeTx(client: import("pg").PoolClient): Tx {
   // Helper: execute a parameterized query, return first row or null
   async function queryOne<T extends SqlRow>(
@@ -436,6 +450,39 @@ function makeTx(client: import("pg").PoolClient): Tx {
       return row ? rowToRun(row) : null;
     },
 
+    async readAll() {
+      return readAllPg(client);
+    },
+
+    async lockAll() {
+      // Blocks every concurrent write to the audit tables until commit, so a
+      // demo reset cannot race a real submission or decision.
+      await queryRun(
+        "LOCK TABLE documents, versions, runs, decisions, rubrics IN SHARE ROW EXCLUSIVE MODE",
+      );
+    },
+
+    async lockDocument(id) {
+      await queryRun("SELECT id FROM documents WHERE id = $1 FOR UPDATE", [id]);
+    },
+
+    async lockRun(id) {
+      await queryRun("SELECT id FROM runs WHERE id = $1 FOR UPDATE", [id]);
+    },
+
+    async latestRunOfDocument(documentId) {
+      const row = await queryOne(
+        `SELECT r.* FROM runs r
+           JOIN versions v ON v.id = r.version_id
+          WHERE v.document_id = $1
+            AND v.number = (SELECT MAX(number) FROM versions WHERE document_id = $1)
+          ORDER BY r.created_at DESC, r.seq DESC
+          LIMIT 1`,
+        [documentId],
+      );
+      return row ? rowToRun(row) : null;
+    },
+
     async updateRun(id, patch) {
       const fields: string[] = [];
       const values: unknown[] = [];
@@ -587,36 +634,11 @@ export function createPostgresDriver(
         const pool = await getPool(connectionString);
         const client = await pool.connect();
         try {
-          await client.query("BEGIN");
-          const [users, docs, vers, runs, decs, rubs] = await Promise.all([
-            client
-              .query("SELECT * FROM users ORDER BY seq")
-              .then((r) => r.rows.map(rowToUser)),
-            client
-              .query("SELECT * FROM documents ORDER BY seq")
-              .then((r) => r.rows.map(rowToDocument)),
-            client
-              .query("SELECT * FROM versions ORDER BY seq")
-              .then((r) => r.rows.map(rowToVersion)),
-            client
-              .query("SELECT * FROM runs ORDER BY seq")
-              .then((r) => r.rows.map(rowToRun)),
-            client
-              .query("SELECT * FROM decisions ORDER BY seq")
-              .then((r) => r.rows.map(rowToDecision)),
-            client
-              .query("SELECT * FROM rubrics ORDER BY seq")
-              .then((r) => r.rows.map(rowToRubric)),
-          ]);
+          // One consistent point in time across all six tables.
+          await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+          const db = await readAllPg(client);
           await client.query("COMMIT");
-          return {
-            users,
-            documents: docs,
-            versions: vers,
-            runs: runs,
-            decisions: decs,
-            rubrics: rubs,
-          };
+          return db;
         } catch (err) {
           await client.query("ROLLBACK");
           throw err;

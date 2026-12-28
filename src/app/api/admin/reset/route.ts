@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSameOrigin } from "@/lib/request-guard";
 import { demoAuthEnabled, getSession } from "@/lib/session";
-import { resetDemoData } from "@/lib/store";
+import { MixedStoreResetError, resetDemoData } from "@/lib/store";
 
 export async function POST(req: Request) {
   const sameOriginError = requireSameOrigin(req);
@@ -24,6 +24,16 @@ export async function POST(req: Request) {
     );
   }
 
-  const seeded = await resetDemoData();
-  return NextResponse.json({ ok: true, seeded });
+  try {
+    const seeded = await resetDemoData();
+    return NextResponse.json({ ok: true, seeded });
+  } catch (error) {
+    if (error instanceof MixedStoreResetError) {
+      return NextResponse.json(
+        { error: error.message, foreign: error.foreign },
+        { status: 409 },
+      );
+    }
+    throw error;
+  }
 }

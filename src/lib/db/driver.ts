@@ -77,6 +77,21 @@ export interface Tx {
   /** Throws UniqueViolationError on a duplicate version (primary key). */
   insertRubric(rubric: RubricVersion): Promise<void>;
   updateRubric(version: number, patch: RubricPatch): Promise<RubricVersion | null>;
+  /** Every table, insertion-ordered, as seen inside this transaction. */
+  readAll(): Promise<Db>;
+  /**
+   * Row and table locks. Memory and SQLite already serialize every
+   * transaction in-process, so these only do work on Postgres, where
+   * read-committed transactions would otherwise interleave.
+   */
+  lockAll(): Promise<void>;
+  lockDocument(id: string): Promise<void>;
+  lockRun(id: string): Promise<void>;
+  /**
+   * The run a decision may be recorded on: the newest run of the document's
+   * highest-numbered version. Ties on created_at go to the later insert.
+   */
+  latestRunOfDocument(documentId: string): Promise<ReviewRun | null>;
 }
 
 export interface StoreDriver {

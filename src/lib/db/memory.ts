@@ -194,6 +194,25 @@ export function createMemoryDriver(): StoreDriver {
       if (patch.publishedAt !== undefined) rubric.publishedAt = patch.publishedAt;
       return clone(rubric);
     },
+
+    async readAll() {
+      return clone(state);
+    },
+    async lockAll() {},
+    async lockDocument() {},
+    async lockRun() {},
+    async latestRunOfDocument(documentId: string) {
+      let latest: DocVersion | null = null;
+      for (const v of state.versions) {
+        if (v.documentId === documentId && (!latest || v.number > latest.number)) latest = v;
+      }
+      if (!latest) return null;
+      let run: ReviewRun | null = null;
+      for (const r of state.runs) {
+        if (r.versionId === latest.id && (!run || r.createdAt >= run.createdAt)) run = r;
+      }
+      return run ? clone(run) : null;
+    },
   };
 
   return {

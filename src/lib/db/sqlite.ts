@@ -179,6 +179,35 @@ function mapUniqueOrThrow(err: unknown): never {
 // we return Promises so the interface is uniform with the other drivers.
 // ---------------------------------------------------------------------------
 
+function readAll(d: DatabaseSync): Db {
+  return {
+      users: (
+        d.prepare("SELECT * FROM users ORDER BY rowid").all() as SqlRow[]
+      ).map(rowToUser),
+      documents: (
+        d
+          .prepare("SELECT * FROM documents ORDER BY rowid")
+          .all() as SqlRow[]
+      ).map(rowToDocument),
+      versions: (
+        d
+          .prepare("SELECT * FROM versions ORDER BY rowid")
+          .all() as SqlRow[]
+      ).map(rowToVersion),
+      runs: (
+        d.prepare("SELECT * FROM runs ORDER BY rowid").all() as SqlRow[]
+      ).map(rowToRun),
+      decisions: (
+        d
+          .prepare("SELECT * FROM decisions ORDER BY rowid")
+          .all() as SqlRow[]
+      ).map(rowToDecision),
+      rubrics: (
+        d.prepare("SELECT * FROM rubrics ORDER BY rowid").all() as SqlRow[]
+      ).map(rowToRubric),
+};
+}
+
 function makeTx(db: DatabaseSync): Tx {
   // Helper: shorthand for prepare-then-get/all/run
   const stmt = (sql: string): StatementSync => db.prepare(sql);
@@ -380,6 +409,27 @@ function makeTx(db: DatabaseSync): Tx {
       return row ? rowToRun(row as SqlRow) : null;
     },
 
+    async readAll() {
+      return readAll(db);
+    },
+
+    // BEGIN IMMEDIATE plus the in-process queue already serialize writers.
+    async lockAll() {},
+    async lockDocument() {},
+    async lockRun() {},
+
+    async latestRunOfDocument(documentId) {
+      const row = stmt(
+        `SELECT r.* FROM runs r
+           JOIN versions v ON v.id = r.version_id
+          WHERE v.document_id = ?
+            AND v.number = (SELECT MAX(number) FROM versions WHERE document_id = ?)
+          ORDER BY r.created_at DESC, r.rowid DESC
+          LIMIT 1`,
+      ).get(documentId, documentId);
+      return row ? rowToRun(row as SqlRow) : null;
+    },
+
     async updateRun(id, patch) {
       const fields: string[] = [];
       const values: unknown[] = [];
@@ -537,35 +587,7 @@ export function createSqliteDriver(
     },
 
     snapshot(): Promise<Db> {
-      return enqueue(async () => {
-        const d = await openDb();
-        return {
-          users: (
-            d.prepare("SELECT * FROM users ORDER BY rowid").all() as SqlRow[]
-          ).map(rowToUser),
-          documents: (
-            d
-              .prepare("SELECT * FROM documents ORDER BY rowid")
-              .all() as SqlRow[]
-          ).map(rowToDocument),
-          versions: (
-            d
-              .prepare("SELECT * FROM versions ORDER BY rowid")
-              .all() as SqlRow[]
-          ).map(rowToVersion),
-          runs: (
-            d.prepare("SELECT * FROM runs ORDER BY rowid").all() as SqlRow[]
-          ).map(rowToRun),
-          decisions: (
-            d
-              .prepare("SELECT * FROM decisions ORDER BY rowid")
-              .all() as SqlRow[]
-          ).map(rowToDecision),
-          rubrics: (
-            d.prepare("SELECT * FROM rubrics ORDER BY rowid").all() as SqlRow[]
-          ).map(rowToRubric),
-        };
-      });
+      return enqueue(async () => readAll(await openDb()));
     },
 
     transact<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {

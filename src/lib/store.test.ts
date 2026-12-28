@@ -7,6 +7,8 @@ import {
   inviteUser,
   publishRubric,
   publishedRubric,
+  demoPersonaUsers,
+  MixedStoreResetError,
   resetDemoData,
   resetStoreForTests,
   reviewQueue,
@@ -194,6 +196,7 @@ describe("store", () => {
       title: "One-off draft",
       content: "Ad hoc content",
       author: "Maya Chen",
+      actorId: demoPersonaUsers[0].id,
       reviewer: "heuristic",
     });
     await saveRubricDraft(
@@ -217,5 +220,39 @@ describe("store", () => {
     expect(db.decisions).toHaveLength(seedInventory.decisions.length);
     expect(db.rubrics.map((r) => r.version)).toEqual([1]);
     expect(publishedRubric(db).version).toBe(1);
+  });
+
+  it("refuses a demo reset that would erase a real user's work", async () => {
+    await resetStoreForTests(true);
+    const real = await createSubmission({
+      title: "Q3 fund letter",
+      content: "Real customer content",
+      author: "Real Author",
+      actorId: "usr_real0001",
+      reviewer: "heuristic",
+    });
+    const before = await getDb();
+
+    await expect(resetDemoData()).rejects.toBeInstanceOf(MixedStoreResetError);
+
+    const after = await getDb();
+    expect(after.documents.some((d) => d.id === real.document.id)).toBe(true);
+    expect(after.documents).toHaveLength(before.documents.length);
+    expect(after.decisions).toHaveLength(before.decisions.length);
+  });
+
+  it("treats unattributed rows and rubrics by real admins as real work", async () => {
+    await resetStoreForTests(true);
+    await createSubmission({
+      title: "Legacy row",
+      content: "No actor id",
+      author: "Maya Chen",
+      reviewer: "heuristic",
+    });
+    await expect(resetDemoData()).rejects.toBeInstanceOf(MixedStoreResetError);
+
+    await resetStoreForTests(true);
+    await saveRubricDraft(defaultRubricDraft, "Real Admin");
+    await expect(resetDemoData()).rejects.toBeInstanceOf(MixedStoreResetError);
   });
 });
